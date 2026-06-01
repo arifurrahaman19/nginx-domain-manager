@@ -1,0 +1,10 @@
+src/
+tests/
+.github/
+.eslintrc.json
+.prettierrc
+.prettierignore
+tsconfig.json
+vitest.config.ts
+*.tsbuildinfo
+coverage/
