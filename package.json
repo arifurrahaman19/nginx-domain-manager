@@ -2,6 +2,10 @@
   "name": "nginx-domain-manager",
   "version": "1.0.0",
   "description": "A one-command CLI tool to manage Nginx reverse proxy domains, SSL certificates, and application ports on Linux servers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arifurrahaman19/nginx-domain-manager.git"
+  },
   "type": "module",
   "main": "dist/index.js",
   "bin": {
