@@ -87,11 +87,57 @@ function parseRenewalOutput(output: string, dryRun: boolean): RenewalSummary {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
+ * Return structured certificate information for a single domain.
+ * Matches against the parsed `Domains:` list of every certificate lineage,
+ * instead of assuming `--cert-name` equals the domain (certbot appends
+ * -0001, -0002, etc. when a lineage name collides, and names can also
+ * differ in case) — this makes lookup resilient to both.
+ * Returns `null` if no certificate is found or certbot is not available.
+ */
+export async function getCertificateInfo(domain: string): Promise<CertificateInfo | null> {
+  const normalizedDomain = domain.trim().toLowerCase();
+  if (!normalizedDomain) return null;
+
+  try {
+    const result = await execa('certbot', ['certificates'], { all: true });
+    const output = result.all ?? result.stdout ?? '';
+
+    if (!output || output.includes('No certificates found')) return null;
+
+    const blocks = output.split(/Certificate Name:\s+/).slice(1);
+
+    for (const block of blocks) {
+      const newlineIdx = block.indexOf('\n');
+      if (newlineIdx === -1) continue;
+
+      const name = block.slice(0, newlineIdx).trim();
+      const body = block.slice(newlineIdx + 1);
+      const info = parseCertBlock(body, name);
+
+      if (info && info.domains.some((d) => d.trim().toLowerCase() === normalizedDomain)) {
+        return info;
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Install a Let's Encrypt certificate via `certbot --nginx`.
  * Verifies the certificate exists after installation.
  */
 export async function installCertificate(options: CertbotOptions): Promise<void> {
-  const { domain, email, includeWww } = options;
+  // Trim at the boundary — untrimmed input was the original source of the bug
+  const domain = options.domain.trim().toLowerCase();
+  const email = options.email.trim();
+  const { includeWww } = options;
+
+  if (!domain) {
+    throw new Error('Domain must not be empty.');
+  }
 
   const domainArgs = includeWww ? ['-d', domain, '-d', `www.${domain}`] : ['-d', domain];
 
@@ -123,34 +169,13 @@ export async function installCertificate(options: CertbotOptions): Promise<void>
 }
 
 /**
- * Return structured certificate information for a single domain.
- * Returns `null` if no certificate is found or certbot is not available.
- */
-export async function getCertificateInfo(domain: string): Promise<CertificateInfo | null> {
-  try {
-    const { stdout } = await execa('certbot', ['certificates', '--cert-name', domain], {
-      all: true,
-    });
-    // Find the block that starts with "Certificate Name: <domain>"
-    const namePattern = new RegExp(
-      `Certificate Name:\\s+${domain.replace('.', '\\.')}\\s*\\n([\\s\\S]+?)(?=Certificate Name:|$)`,
-      'i'
-    );
-    const match = stdout.match(namePattern);
-    if (!match) return null;
-    return parseCertBlock(match[1], domain);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Return structured info for every certificate managed by certbot.
  * Returns an empty array if certbot is not installed or no certs exist.
  */
 export async function listCertificates(): Promise<CertificateInfo[]> {
   try {
-    const { stdout } = await execa('certbot', ['certificates'], { all: true });
+    const result = await execa('certbot', ['certificates'], { all: true });
+    const stdout = result.all ?? result.stdout ?? '';
 
     if (stdout.includes('No certificates found')) return [];
 
